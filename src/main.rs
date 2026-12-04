@@ -1,3 +1,6 @@
+use loom::hash::{ObjectId, hash};
+
 fn main() {
-    println!("Hello, world!");
+    let test: ObjectId = hash("Shadow".as_bytes());
+    println!("{test}");
 }
