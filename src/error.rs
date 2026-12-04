@@ -1,0 +1,10 @@
+#[derive(thiserror::Error, Debug)]
+pub enum Error {
+    #[error("io error: {0}")]
+    Io(#[from] std::io::Error),
+    #[errro("serialization error: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("object not found: {0}")]
+    NotFound(String),
+}
+pub type Result<T> = std::result::Result<T, Error>;
