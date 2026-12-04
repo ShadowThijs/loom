@@ -39,8 +39,8 @@ mod tests {
 
     #[test]
     fn n_equal() {
-        assert_ne!(hash(b""), hash(b"hello"));
-        assert_ne!(hash(b"hello"), hash(b"hellob"));
+        assert!(!(hash(b"") == hash(b"hello")));
+        assert!(!(hash(b"hello") == hash(b"hellob")));
     }
 
     #[test]
@@ -60,10 +60,11 @@ mod tests {
 
     #[test]
     fn hex_shape() {
-        let id: String = hash(b"test").to_string();
-        assert_eq!(id.len(), 64);
+        let id: ObjectId = hash(b"test");
+        let s: String = id.to_string();
+        assert_eq!(s.len(), 64);
         assert!(
-            id.chars()
+            s.chars()
                 .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
         )
     }
@@ -78,6 +79,6 @@ mod tests {
     #[test]
     fn parse_rejects_wrong_length() {
         assert!("abcd".parse::<ObjectId>().is_err());
-        assert!("00".parse::<ObjectId>().is_err());
+        assert!("00".repeat(33).parse::<ObjectId>().is_err());
     }
 }
