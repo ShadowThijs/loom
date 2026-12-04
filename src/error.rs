@@ -2,9 +2,11 @@
 pub enum Error {
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
-    #[errro("serialization error: {0}")]
+    #[error("serialization error: {0}")]
     Json(#[from] serde_json::Error),
     #[error("object not found: {0}")]
     NotFound(String),
+    #[error("invalid object id: {0}")]
+    InvalidId(String),
 }
 pub type Result<T> = std::result::Result<T, Error>;
