@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use crate::error::Result;
 use crate::hash::ObjectId;
 
+#[derive(Debug)]
 pub struct Refs {
     root: PathBuf,
 }
@@ -57,6 +58,19 @@ impl Refs {
         let tmp = parent.join(format!("{}.{}.tmp", hex, std::process::id()));
         let mut file = File::create(&tmp)?;
         write!(file, "{}\n", hex)?;
+        file.sync_all()?;
+        fs::rename(&tmp, &path)?;
+        Ok(())
+    }
+
+    pub fn set_head(&self, target: &str) -> Result<()> {
+        let path = self.root.join("HEAD");
+        let parent = path.parent().expect("refs path always has a parent!");
+        fs::create_dir_all(parent)?;
+
+        let tmp = parent.join(format!("{}.tmp", std::process::id()));
+        let mut file = File::create(&tmp)?;
+        write!(file, "ref: {target}\n")?;
         file.sync_all()?;
         fs::rename(&tmp, &path)?;
         Ok(())
@@ -170,5 +184,16 @@ mod tests {
         fs::write(dir.path().join("HEAD"), "ref: refs/heads/main\n").unwrap();
 
         assert_eq!(refs.head().unwrap(), None);
+    }
+
+    #[test]
+    fn set_head_writes_symbolic_head() {
+        let (dir, refs) = temp_refs();
+        refs.set_head("refs/heads/main").unwrap();
+
+        assert_eq!(
+            fs::read_to_string(dir.path().join("HEAD")).unwrap(),
+            "ref: refs/heads/main\n"
+        );
     }
 }

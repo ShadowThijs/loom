@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use crate::error::{Error, Result};
 use crate::hash::{ObjectId, hash};
 
+#[derive(Debug)]
 pub struct Store {
     root: PathBuf,
 }
