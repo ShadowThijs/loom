@@ -103,7 +103,7 @@ fn no_repo_failure() {
     );
     assert_eq!(
         String::from_utf8_lossy(&get.stderr),
-        "Error: NotFound(\"HEAD not found - not a loom repository?\")\n"
+        "fatal: object not found: HEAD not found - not a loom repository?\n"
     );
 }
 

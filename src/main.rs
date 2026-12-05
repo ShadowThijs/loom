@@ -1,6 +1,6 @@
 use std::path::{self, Path};
 
-use loom::db::Database;
+use loom::db::{Database, InitOutcome};
 use loom::error::{Error, Result};
 
 const USAGE: &str = "\
@@ -21,15 +21,19 @@ fn arg<'a>(args: &'a [String], index: usize, name: &str) -> Result<&'a str> {
         .ok_or_else(|| Error::InvalidArgument(format!("missing <{name}>")))
 }
 
-fn main() -> Result<()> {
+fn run() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let root = Path::new(".loom");
 
     match args.first().map(String::as_str) {
         Some("init") => {
-            Database::init(root)?;
+            let (_, outcome) = Database::init(root)?;
+            let action = match outcome {
+                InitOutcome::Created => "Initialised empty",
+                InitOutcome::Reinitialised => "Reinitialised existing",
+            };
             println!(
-                "Initialised empty Loom repository in {}/",
+                "{action} Loom repository in {}/",
                 path::absolute(root)?.display()
             );
         }
@@ -72,4 +76,11 @@ fn main() -> Result<()> {
     }
 
     Ok(())
+}
+
+fn main() {
+    if let Err(e) = run() {
+        eprintln!("fatal: {e}");
+        std::process::exit(1);
+    }
 }

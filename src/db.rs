@@ -24,25 +24,39 @@ pub struct Database {
     staged: HashMap<String, Stage>,
 }
 
+#[derive(Debug, PartialEq)]
+pub enum InitOutcome {
+    Created,
+    Reinitialised,
+}
+
 impl Database {
-    pub fn init(path: &Path) -> Result<Self> {
+    pub fn init(path: &Path) -> Result<(Self, InitOutcome)> {
+        if path.is_file() {
+            return Err(Error::NotADirectory(path.to_path_buf()));
+        }
         fs::create_dir_all(path.join("objects"))?;
         fs::create_dir_all(path.join("refs/heads"))?;
         let store = Store::new(path);
         let refs = Refs::new(path);
-        match refs.head() {
-            Ok(_) => {}
-            Err(Error::Corrupt(_)) => {}
-            Err(Error::NotFound(_)) => refs.set_head("refs/heads/main")?,
+        let outcome = match refs.head() {
+            Ok(_) => InitOutcome::Reinitialised,
+            Err(Error::NotFound(_)) => {
+                refs.set_head("refs/heads/main")?;
+                InitOutcome::Created
+            }
             Err(e) => return Err(e),
         };
 
-        Ok(Database {
-            root: path.to_path_buf(),
-            store,
-            refs,
-            staged: Self::load_index(path)?,
-        })
+        Ok((
+            Database {
+                root: path.to_path_buf(),
+                store,
+                refs,
+                staged: Self::load_index(path)?,
+            },
+            outcome,
+        ))
     }
 
     pub fn open(path: &Path) -> Result<Self> {

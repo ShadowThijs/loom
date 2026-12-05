@@ -14,5 +14,7 @@ pub enum Error {
     Clock(String),
     #[error("invalid argument: {0}")]
     InvalidArgument(String),
+    #[error("{} exists but is not a directory", .0.display())]
+    NotADirectory(std::path::PathBuf),
 }
 pub type Result<T> = std::result::Result<T, Error>;
