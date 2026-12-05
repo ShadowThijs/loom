@@ -1,6 +1,34 @@
 use serde::{Deserialize, Serialize};
 
-use crate::error::{Error, Result};
+use crate::{
+    error::{Error, Result},
+    hash::ObjectId,
+};
+
+pub enum Kind {
+    Document,
+    Collection,
+}
+
+pub struct TreeEntry {
+    kind: Kind,
+    name: String,
+    id: ObjectId,
+}
+
+pub struct Tree {
+    entries: Vec<TreeEntry>,
+}
+
+impl Tree {
+    pub fn encode(&self) {
+        todo!();
+    }
+
+    pub fn decode(&self) {
+        todo!();
+    }
+}
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(tag = "op", rename_all = "lowercase")]
