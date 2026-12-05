@@ -72,8 +72,8 @@ mod tests {
         let expected = dir
             .path()
             .join("objects")
-            .join("2c")
-            .join("f24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824");
+            .join("aa")
+            .join("f4c61ddcc5e8a2dabede0f3b482cd9aea9434d");
 
         assert!(*store.object_path(&hash(b"hello")) == *expected);
     }

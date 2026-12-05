@@ -1,9 +1,9 @@
 use std::str::FromStr;
 
-use sha2::{Digest, Sha256};
+use sha1::{Digest, Sha1};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct ObjectId([u8; 32]);
+pub struct ObjectId([u8; 20]);
 
 impl std::fmt::Display for ObjectId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -15,15 +15,15 @@ impl FromStr for ObjectId {
     type Err = crate::error::Error;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let bytes = hex::decode(s).map_err(|_| crate::error::Error::InvalidId(s.to_string()))?;
-        let bytes = <[u8; 32]>::try_from(bytes)
+        let bytes = <[u8; 20]>::try_from(bytes)
             .map_err(|_| crate::error::Error::InvalidId(s.to_string()))?;
         Ok(ObjectId(bytes))
     }
 }
 
 pub fn hash(bytes: &[u8]) -> ObjectId {
-    let digest = Sha256::digest(bytes);
-    let mut out = [0u8; 32];
+    let digest = Sha1::digest(bytes);
+    let mut out = [0u8; 20];
     out.copy_from_slice(&digest);
     ObjectId(out)
 }
@@ -45,10 +45,7 @@ mod tests {
 
     #[test]
     fn known() {
-        let sha_hello: ObjectId =
-            "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
-                .parse()
-                .unwrap();
+        let sha_hello: ObjectId = "aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d".parse().unwrap();
         assert_eq!(hash(b"hello"), sha_hello);
     }
 
@@ -62,7 +59,7 @@ mod tests {
     fn hex_shape() {
         let id: ObjectId = hash(b"test");
         let s: String = id.to_string();
-        assert_eq!(s.len(), 64);
+        assert_eq!(s.len(), 40);
         assert!(
             s.chars()
                 .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
