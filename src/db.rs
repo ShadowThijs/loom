@@ -1,5 +1,5 @@
 use crate::error::{Error, Result};
-use crate::hash::{ObjectId, hash};
+use crate::hash::ObjectId;
 use crate::object::{Change, Commit};
 use crate::refs::Refs;
 use crate::store::Store;
