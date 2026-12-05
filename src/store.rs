@@ -1,8 +1,9 @@
+use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::hash::{ObjectId, hash};
 
 #[derive(Debug)]
@@ -22,6 +23,7 @@ impl Store {
     }
 
     pub fn write(&self, bytes: &[u8]) -> Result<ObjectId> {
+        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
         let id = hash(bytes);
         let path = self.object_path(&id);
         if path.exists() {
@@ -34,7 +36,9 @@ impl Store {
 
         let tmp = parent.join(format!("{}.{}.tmp", hex, std::process::id()));
         let mut file = File::create(&tmp)?;
-        file.write_all(bytes)?;
+        encoder.write_all(bytes)?;
+        let compressed = encoder.finish()?;
+        file.write_all(&compressed)?;
         file.sync_all()?;
         fs::rename(&tmp, &path)?;
 
@@ -44,13 +48,11 @@ impl Store {
     pub fn read(&self, id: &ObjectId) -> Result<Vec<u8>> {
         let path = self.object_path(&id);
 
-        match fs::read(&path) {
-            Ok(b) => Ok(b),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                Err(Error::NotFound(id.to_string()))
-            }
-            Err(e) => Err(e.into()),
-        }
+        let compressed = fs::read(&path)?;
+        let mut decoder = ZlibDecoder::new(&compressed[..]);
+        let mut out = Vec::new();
+        decoder.read_to_end(&mut out)?;
+        Ok(out)
     }
 }
 
@@ -90,7 +92,7 @@ mod tests {
         let (_dir, store) = temp_store();
 
         let id = store.write(b"hello").unwrap();
-        assert_eq!(fs::read(store.object_path(&id)).unwrap(), b"hello");
+        assert_eq!(store.read(&id).unwrap(), b"hello");
     }
 
     #[test]
