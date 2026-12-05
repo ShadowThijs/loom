@@ -174,48 +174,139 @@ impl Change {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub struct Commit {
-    pub version: u32,
-    pub parent: Option<String>,
+#[derive(Clone, Debug, PartialEq)]
+pub struct Identity {
+    pub name: String,
+    pub email: String,
     pub time: u64,
-    pub message: String,
+    pub offset: String,
+}
+
+impl Identity {
+    fn encode(&self, out: &mut String) {
+        out.push_str(&format!(
+            "{} <{}> {} {}\n",
+            self.name, self.email, self.time, self.offset
+        ));
+    }
+
+    fn decode(value: &str) -> Result<Self> {
+        let open = value
+            .rfind('<')
+            .ok_or_else(|| Error::Corrupt(String::from("identity has no '<'")))?;
+        let close = value[open..]
+            .find('>')
+            .map(|i| open + i)
+            .ok_or_else(|| Error::Corrupt(String::from("identity has no '>'")))?;
+
+        let name = value[..open].trim_end().to_string();
+        let email = value[open + 1..close].to_string();
+        let rest = value[close + 1..].trim();
+
+        let (time, offset) = rest
+            .split_once(' ')
+            .ok_or_else(|| Error::Corrupt(String::from("identity has no timestamp")))?;
+        let time: u64 = time
+            .parse()
+            .map_err(|_| Error::Corrupt(format!("identity timestamp '{time}' is not a number")))?;
+
+        Ok(Identity {
+            name,
+            email,
+            time,
+            offset: offset.to_string(),
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Commit {
     pub tree: Option<String>,
+    pub parent: Option<String>,
+    pub author: Identity,
+    pub committer: Identity,
+    pub message: String,
 }
 
 impl Commit {
     pub fn encode(&self) -> Result<Vec<u8>> {
-        let json = serde_json::to_vec(self)?;
+        let mut body = String::new();
 
-        let mut out = format!("commit {}\0", json.len()).into_bytes();
-        out.extend_from_slice(&json);
+        let tree = self.tree.clone().unwrap();
+        body.push_str(&format!("tree {}\n", tree));
+        if let Some(parent) = &self.parent {
+            body.push_str(&format!("parent {parent}\n"));
+        }
+        body.push_str("author ");
+        self.author.encode(&mut body);
+        body.push_str("committer ");
+        self.committer.encode(&mut body);
+        body.push('\n');
+        body.push_str(&self.message);
+        if !self.message.ends_with('\n') {
+            body.push('\n');
+        }
+
+        let mut out = format!("commit {}\0", body.len()).into_bytes();
+        out.extend_from_slice(body.as_bytes());
         Ok(out)
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let pos = bytes
+        let nul = bytes
             .iter()
             .position(|b| *b == 0)
             .ok_or_else(|| Error::Corrupt(String::from("no header terminator")))?;
 
-        let header = std::str::from_utf8(&bytes[..pos])
+        let header = std::str::from_utf8(&bytes[..nul])
             .map_err(|_| Error::Corrupt(String::from("header is not utf-8")))?;
-        let body = &bytes[pos + 1..];
+        let body = &bytes[nul + 1..];
 
         let rest = header
             .strip_prefix("commit ")
-            .ok_or_else(|| Error::Corrupt(String::from("no commit")))?;
+            .ok_or_else(|| Error::Corrupt(String::from("not a commit object")))?;
         let length: usize = rest
             .parse()
-            .map_err(|_| Error::Corrupt(String::from("not a number")))?;
+            .map_err(|_| Error::Corrupt(String::from("header length is not a number")))?;
         if length != body.len() {
             return Err(Error::Corrupt(format!(
-                "length mismatch: header says {}, body is {}",
-                length,
+                "length mismatch: header says {length}, body is {}",
                 body.len()
             )));
         }
-        Ok(serde_json::from_slice::<Commit>(body)?)
+
+        let text = std::str::from_utf8(body)
+            .map_err(|_| Error::Corrupt(String::from("commit body is not utf-8")))?;
+        let (header_block, message) = text.split_once("\n\n").ok_or_else(|| {
+            Error::Corrupt(String::from("commit has no header/message separator"))
+        })?;
+
+        let mut tree = None;
+        let mut parent = None;
+        let mut author = None;
+        let mut committer = None;
+
+        for line in header_block.lines() {
+            let (key, value) = line
+                .split_once(' ')
+                .ok_or_else(|| Error::Corrupt(format!("malformed header line '{line}'")))?;
+            match key {
+                "tree" => tree = Some(value.to_string()),
+                "parent" => parent = Some(value.to_string()),
+                "author" => author = Some(Identity::decode(value)?),
+                "committer" => committer = Some(Identity::decode(value)?),
+                _ => {}
+            }
+        }
+
+        Ok(Commit {
+            tree: Some(tree.ok_or_else(|| Error::Corrupt(String::from("commit has no tree")))?),
+            parent,
+            author: author.ok_or_else(|| Error::Corrupt(String::from("commit has no author")))?,
+            committer: committer
+                .ok_or_else(|| Error::Corrupt(String::from("commit has no committer")))?,
+            message: message.to_string(),
+        })
     }
 }
 
