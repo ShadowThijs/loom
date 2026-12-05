@@ -8,5 +8,7 @@ pub enum Error {
     NotFound(String),
     #[error("invalid object id: {0}")]
     InvalidId(String),
+    #[error("corrupt input: {0}")]
+    Corrupt(String),
 }
 pub type Result<T> = std::result::Result<T, Error>;
