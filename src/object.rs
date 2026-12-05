@@ -65,3 +65,55 @@ impl Commit {
         Ok(serde_json::from_slice::<Commit>(body)?)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_commit() -> Commit {
+        Commit {
+            version: 1,
+            parent: None,
+            time: 1_796_378_400,
+            message: "seed".into(),
+            changes: vec![
+                Change::Set {
+                    key: "a".into(),
+                    blob: "ab12".into(),
+                },
+                Change::Delete { key: "b".into() },
+            ],
+        }
+    }
+
+    #[test]
+    fn round_trip_encode_decode() {
+        let sample = sample_commit();
+
+        assert_eq!(Commit::decode(&sample.encode().unwrap()).unwrap(), sample);
+    }
+
+    #[test]
+    fn encode_canonicalises_change_order() {
+        let mut shuffled = sample_commit();
+        shuffled.changes.reverse();
+
+        let decoded = Commit::decode(&shuffled.encode().unwrap()).unwrap();
+
+        assert_eq!(decoded, sample_commit());
+    }
+
+    #[test]
+    fn decode_rejects_malformed_objects() {
+        // no NULL byte
+        assert!(matches!(
+            Commit::decode(b"{\"version\": 1}"),
+            Err(Error::Corrupt(_))
+        ));
+
+        // valid header, length mismatched
+        let mut bytes = sample_commit().encode().unwrap();
+        bytes.truncate(bytes.len() - 1);
+        assert!(matches!(Commit::decode(&bytes), Err(Error::Corrupt(_))));
+    }
+}
