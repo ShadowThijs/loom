@@ -10,7 +10,7 @@ pub enum Change {
 }
 
 impl Change {
-    fn key(&self) -> &str {
+    pub fn key(&self) -> &str {
         match self {
             Change::Set { key, blob: _ } => key,
             Change::Delete { key } => key,

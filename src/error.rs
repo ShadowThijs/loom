@@ -10,5 +10,7 @@ pub enum Error {
     InvalidId(String),
     #[error("corrupt input: {0}")]
     Corrupt(String),
+    #[error("invalid system time: {0}")]
+    Clock(String),
 }
 pub type Result<T> = std::result::Result<T, Error>;
