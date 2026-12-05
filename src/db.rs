@@ -1,6 +1,6 @@
 use crate::error::{Error, Result};
 use crate::hash::ObjectId;
-use crate::object::{Change, Commit, Kind, Tree, TreeEntry};
+use crate::object::{Change, Commit, Identity, Kind, Tree, TreeEntry};
 use crate::refs::Refs;
 use crate::store::Store;
 use std::collections::HashMap;
@@ -23,6 +23,9 @@ Unnamed repository; edit this file 'description' to name the repository.
 const EXCLUDE: &str = "\
 # loom ignore rules, one per line
 ";
+
+const DEFAULT_NAME: &str = "loom";
+const DEFAULT_EMAIL: &str = "loom@localhost";
 
 #[derive(Debug)]
 pub enum Stage {
@@ -149,10 +152,7 @@ impl Database {
             Some(id) => {
                 let bytes = self.store.read(&id)?;
                 let parent = Commit::decode(&bytes)?;
-                match &parent.tree {
-                    Some(hex) => self.load_snapshot(hex.parse::<ObjectId>()?)?,
-                    None => HashMap::new(),
-                }
+                self.load_snapshot(parent.tree.parse::<ObjectId>()?)?
             }
             None => HashMap::new(),
         };
@@ -170,12 +170,19 @@ impl Database {
 
         let tree = self.write_snapshot(&snapshot)?;
 
-        let commit = Commit {
-            version: 1,
-            parent: parent_id.map(|id| id.to_string()),
+        let identity = Identity {
+            name: DEFAULT_NAME.to_string(),
+            email: DEFAULT_EMAIL.to_string(),
             time,
+            offset: String::from("+0000"),
+        };
+
+        let commit = Commit {
+            tree: tree.to_string(),
+            parent: parent_id.map(|id| id.to_string()),
+            author: identity.clone(),
+            committer: identity,
             message: message.into(),
-            tree: Some(tree.to_string()),
         };
         let bytes = commit.encode()?;
         let id = self.store.write(&bytes)?;
@@ -320,11 +327,8 @@ impl Database {
         };
         let head_bytes = self.store.read(&head)?;
         let commit = Commit::decode(&head_bytes)?;
-        let Some(tree_hex) = &commit.tree else {
-            return Ok(None);
-        };
+        let snapshot = self.load_snapshot(commit.tree.parse::<ObjectId>()?)?;
 
-        let snapshot = self.load_snapshot(tree_hex.parse::<ObjectId>()?)?;
         match snapshot.get(key) {
             Some(blob) => Ok(Some(self.store.read(blob)?)),
             None => Ok(None),
