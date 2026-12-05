@@ -18,6 +18,28 @@ pub struct TreeEntry {
     id: ObjectId,
 }
 
+impl TreeEntry {
+    pub fn new(kind: Kind, name: impl Into<String>, id: ObjectId) -> Self {
+        TreeEntry {
+            kind,
+            name: name.into(),
+            id,
+        }
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn id(&self) -> ObjectId {
+        self.id
+    }
+
+    pub fn kind(&self) -> &Kind {
+        &self.kind
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tree {
     entries: Vec<TreeEntry>,
@@ -126,6 +148,14 @@ impl Tree {
 
         Ok(tree)
     }
+
+    pub fn entries(&self) -> &[TreeEntry] {
+        &self.entries
+    }
+
+    pub fn get(&self, name: &str) -> Option<&TreeEntry> {
+        self.entries.iter().find(|e| e.name == name)
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -150,15 +180,12 @@ pub struct Commit {
     pub parent: Option<String>,
     pub time: u64,
     pub message: String,
-    pub changes: Vec<Change>,
+    pub tree: Option<String>,
 }
 
 impl Commit {
     pub fn encode(&self) -> Result<Vec<u8>> {
-        let mut canonical = self.clone();
-        canonical.changes.sort_by(|a, b| a.key().cmp(b.key()));
-
-        let json = serde_json::to_vec(&canonical)?;
+        let json = serde_json::to_vec(self)?;
 
         let mut out = format!("commit {}\0", json.len()).into_bytes();
         out.extend_from_slice(&json);
@@ -199,17 +226,11 @@ mod tests {
 
     fn sample_commit() -> Commit {
         Commit {
-            version: 1,
+            version: 2,
             parent: None,
             time: 1_796_378_400,
             message: "seed".into(),
-            changes: vec![
-                Change::Set {
-                    key: "a".into(),
-                    blob: "ab12".into(),
-                },
-                Change::Delete { key: "b".into() },
-            ],
+            tree: None,
         }
     }
 
@@ -218,16 +239,6 @@ mod tests {
         let sample = sample_commit();
 
         assert_eq!(Commit::decode(&sample.encode().unwrap()).unwrap(), sample);
-    }
-
-    #[test]
-    fn encode_canonicalises_change_order() {
-        let mut shuffled = sample_commit();
-        shuffled.changes.reverse();
-
-        let decoded = Commit::decode(&shuffled.encode().unwrap()).unwrap();
-
-        assert_eq!(decoded, sample_commit());
     }
 
     #[test]

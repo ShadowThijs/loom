@@ -1,6 +1,6 @@
 use crate::error::{Error, Result};
 use crate::hash::ObjectId;
-use crate::object::{Change, Commit};
+use crate::object::{Change, Commit, Kind, Tree, TreeEntry};
 use crate::refs::Refs;
 use crate::store::Store;
 use std::collections::HashMap;
@@ -9,6 +9,20 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 const INDEX_FILE: &str = "index";
+
+const CONFIG: &str = "\
+[core]
+\trepositoryformatversion = 0
+\tbare = false
+";
+
+const DESCRIPTION: &str = "\
+Unnamed repository; edit this file 'description' to name the repository.
+";
+
+const EXCLUDE: &str = "\
+# loom ignore rules, one per line
+";
 
 #[derive(Debug)]
 pub enum Stage {
@@ -30,6 +44,38 @@ pub enum InitOutcome {
     Reinitialised,
 }
 
+fn split_key(key: &str) -> Result<(&str, &str)> {
+    let (collection, name) = key.split_once('/').ok_or_else(|| {
+        Error::InvalidArgument(format!(
+            "key '{key}' has no collection, use collection/name"
+        ))
+    })?;
+
+    if collection.is_empty() || name.is_empty() {
+        return Err(Error::InvalidArgument(format!(
+            "key '{key}' has an empty collection or name"
+        )));
+    }
+
+    Ok((collection, name))
+}
+
+fn create_if_missing(path: &Path, contents: &str) -> Result<()> {
+    match fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+    {
+        Ok(mut file) => {
+            file.write_all(contents.as_bytes())?;
+            file.sync_all()?;
+            Ok(())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(e) => Err(e.into()),
+    }
+}
+
 impl Database {
     pub fn init(path: &Path) -> Result<(Self, InitOutcome)> {
         if path.is_file() {
@@ -37,6 +83,15 @@ impl Database {
         }
         fs::create_dir_all(path.join("objects"))?;
         fs::create_dir_all(path.join("refs/heads"))?;
+        fs::create_dir_all(path.join("info"))?;
+        fs::create_dir_all(path.join("objects/info"))?;
+        fs::create_dir_all(path.join("objects/pack"))?;
+        fs::create_dir_all(path.join("refs/tags"))?;
+
+        create_if_missing(&path.join("config"), CONFIG)?;
+        create_if_missing(&path.join("desciption"), DESCRIPTION)?;
+        create_if_missing(&path.join("info/exclude"), EXCLUDE)?;
+
         let store = Store::new(path);
         let refs = Refs::new(path);
         let outcome = match refs.head() {
@@ -87,15 +142,40 @@ impl Database {
             .duration_since(std::time::UNIX_EPOCH)
             .map_err(|_| Error::Clock(String::from("system clock is set before 1970")))?
             .as_secs();
-        let version = 1;
-        let parent = self.refs.head()?.map(|id| id.to_string());
-        let changes = self.staged_changes();
+
+        let parent_id = self.refs.head()?;
+
+        let mut snapshot = match parent_id {
+            Some(id) => {
+                let bytes = self.store.read(&id)?;
+                let parent = Commit::decode(&bytes)?;
+                match &parent.tree {
+                    Some(hex) => self.load_snapshot(hex.parse::<ObjectId>()?)?,
+                    None => HashMap::new(),
+                }
+            }
+            None => HashMap::new(),
+        };
+
+        for (key, stage) in &self.staged {
+            match stage {
+                Stage::Value(blob) => {
+                    snapshot.insert(key.clone(), *blob);
+                }
+                Stage::Delete => {
+                    snapshot.remove(key);
+                }
+            }
+        }
+
+        let tree = self.write_snapshot(&snapshot)?;
+
         let commit = Commit {
+            version: 1,
+            parent: parent_id.map(|id| id.to_string()),
             time,
-            version,
-            parent,
-            changes,
             message: message.into(),
+            tree: Some(tree.to_string()),
         };
         let bytes = commit.encode()?;
         let id = self.store.write(&bytes)?;
@@ -175,21 +255,104 @@ impl Database {
         Ok(out)
     }
 
-    pub fn get(&self, key: &str) -> Result<Option<Vec<u8>>> {
-        for (_, commit) in self.history()? {
-            if let Some(change) = commit.changes.iter().find(|c| c.key() == key) {
-                return match change {
-                    Change::Set { blob, .. } => {
-                        Ok(Some(self.store.read(&blob.parse::<ObjectId>()?)?))
-                    }
-                    Change::Delete { .. } => Ok(None),
-                };
+    fn load_snapshot(&self, tree_id: ObjectId) -> Result<HashMap<String, ObjectId>> {
+        let mut snapshot = HashMap::new();
+
+        let root_bytes = self.store.read(&tree_id)?;
+        let root = Tree::decode(&root_bytes)?;
+
+        for collection in root.entries() {
+            if *collection.kind() != Kind::Collection {
+                return Err(Error::Corrupt(format!(
+                    "root tree entry '{}' is not a collection",
+                    collection.name()
+                )));
+            }
+
+            let collection_bytes = self.store.read(&collection.id())?;
+            let collection_tree = Tree::decode(&collection_bytes)?;
+
+            for document in collection_tree.entries() {
+                if *document.kind() != Kind::Document {
+                    return Err(Error::Corrupt(format!(
+                        "entry '{}' in collection '{}' is not a document",
+                        document.name(),
+                        collection.name()
+                    )));
+                }
+                snapshot.insert(
+                    format!("{}/{}", collection.name(), document.name()),
+                    document.id(),
+                );
             }
         }
-        Ok(None)
+
+        Ok(snapshot)
+    }
+
+    fn write_snapshot(&self, snapshot: &HashMap<String, ObjectId>) -> Result<ObjectId> {
+        let mut collections: HashMap<&str, Vec<(&str, ObjectId)>> = HashMap::new();
+
+        for (key, blob) in snapshot {
+            let (collection, name) = split_key(key)?;
+            collections
+                .entry(collection)
+                .or_default()
+                .push((name, *blob));
+        }
+
+        let mut root = Tree::new();
+        for (collection, documents) in collections {
+            let mut tree = Tree::new();
+            for (name, blob) in documents {
+                tree.push(TreeEntry::new(Kind::Document, name, blob));
+            }
+            let id = self.store.write(&tree.encode()?)?;
+            root.push(TreeEntry::new(Kind::Collection, collection, id));
+        }
+
+        self.store.write(&root.encode()?)
+    }
+
+    pub fn get(&self, key: &str) -> Result<Option<Vec<u8>>> {
+        let Some(head) = self.refs.head()? else {
+            return Ok(None);
+        };
+        let head_bytes = self.store.read(&head)?;
+        let commit = Commit::decode(&head_bytes)?;
+        let Some(tree_hex) = &commit.tree else {
+            return Ok(None);
+        };
+
+        let snapshot = self.load_snapshot(tree_hex.parse::<ObjectId>()?)?;
+        match snapshot.get(key) {
+            Some(blob) => Ok(Some(self.store.read(blob)?)),
+            None => Ok(None),
+        }
     }
 
     pub fn log(&self) -> Result<Vec<(ObjectId, Commit)>> {
         self.history()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn split_key_splits_at_first_slash() {
+        assert_eq!(split_key("users/anna").unwrap(), ("users", "anna"));
+        assert_eq!(split_key("a/b/c").unwrap(), ("a", "b/c"));
+    }
+
+    #[test]
+    fn split_key_rejects_malformed_keys() {
+        assert!(matches!(split_key("users"), Err(Error::InvalidArgument(_))));
+        assert!(matches!(split_key("/anna"), Err(Error::InvalidArgument(_))));
+        assert!(matches!(
+            split_key("users/"),
+            Err(Error::InvalidArgument(_))
+        ));
     }
 }
