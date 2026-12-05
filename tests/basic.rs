@@ -24,11 +24,11 @@ fn full_cycle() {
     check_command(&init);
     assert!(dir.path().join(".loom").is_dir());
 
-    check_command(&run(dir.path(), &["set", "user:1", "anna"]));
-    check_command(&run(dir.path(), &["set", "user:2", "david"]));
+    check_command(&run(dir.path(), &["set", "user/1", "anna"]));
+    check_command(&run(dir.path(), &["set", "user/2", "david"]));
     check_command(&run(dir.path(), &["commit", "add 2 users for testing"]));
 
-    let get = run(dir.path(), &["get", "user:1"]);
+    let get = run(dir.path(), &["get", "user/1"]);
     check_command(&get);
     assert_eq!(String::from_utf8_lossy(&get.stdout).trim(), "anna");
 }
@@ -38,12 +38,12 @@ fn cycle_with_del_and_get() {
     let dir = tempfile::tempdir().unwrap();
 
     check_command(&run(dir.path(), &["init"]));
-    check_command(&run(dir.path(), &["set", "user:1", "anna"]));
+    check_command(&run(dir.path(), &["set", "user/1", "anna"]));
     check_command(&run(dir.path(), &["commit", "add user anna"]));
-    check_command(&run(dir.path(), &["del", "user:1"]));
+    check_command(&run(dir.path(), &["del", "user/1"]));
     check_command(&run(dir.path(), &["commit", "delete user anna"]));
 
-    let get = run(dir.path(), &["get", "user:1"]);
+    let get = run(dir.path(), &["get", "user/1"]);
     check_command(&get);
     assert_eq!(String::from_utf8_lossy(&get.stdout).trim(), "(not found)");
 }
@@ -53,9 +53,9 @@ fn log_ordering() {
     let dir = tempfile::tempdir().unwrap();
 
     check_command(&run(dir.path(), &["init"]));
-    check_command(&run(dir.path(), &["set", "user:1", "anna"]));
+    check_command(&run(dir.path(), &["set", "user/1", "anna"]));
     check_command(&run(dir.path(), &["commit", "add user anna"]));
-    check_command(&run(dir.path(), &["del", "user:1"]));
+    check_command(&run(dir.path(), &["del", "user/1"]));
     check_command(&run(dir.path(), &["commit", "delete user anna"]));
 
     let log = run(dir.path(), &["log"]);
@@ -107,13 +107,13 @@ fn reinit_preserves_history() {
     let dir = tempfile::tempdir().unwrap();
 
     check_command(&run(dir.path(), &["init"]));
-    check_command(&run(dir.path(), &["set", "user:1", "anna"]));
+    check_command(&run(dir.path(), &["set", "user/1", "anna"]));
     check_command(&run(dir.path(), &["commit", "add anna"]));
 
     let reinit = run(dir.path(), &["init"]);
     check_command(&reinit);
 
-    let get = run(dir.path(), &["get", "user:1"]);
+    let get = run(dir.path(), &["get", "user/1"]);
     check_command(&get);
     assert_eq!(String::from_utf8_lossy(&get.stdout).trim(), "anna");
 }
