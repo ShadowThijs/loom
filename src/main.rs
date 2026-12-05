@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{self, Path};
 
 use loom::db::Database;
 use loom::error::{Error, Result};
@@ -28,7 +28,10 @@ fn main() -> Result<()> {
     match args.first().map(String::as_str) {
         Some("init") => {
             Database::init(root)?;
-            println!("initialised {}", root.display());
+            println!(
+                "Initialised empty Loom repository in {}/",
+                path::absolute(root)?.display()
+            );
         }
         Some("set") => {
             let key = arg(&args, 1, "key")?;
