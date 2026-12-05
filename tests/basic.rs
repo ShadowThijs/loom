@@ -24,14 +24,9 @@ fn full_cycle() {
     check_command(&init);
     assert!(dir.path().join(".loom").is_dir());
 
-    let set1 = run(dir.path(), &["set", "user:1", "anna"]);
-    check_command(&set1);
-
-    let set2 = run(dir.path(), &["set", "user:2", "david"]);
-    check_command(&set2);
-
-    let commit = run(dir.path(), &["commit", "add 2 users for testing"]);
-    check_command(&commit);
+    check_command(&run(dir.path(), &["set", "user:1", "anna"]));
+    check_command(&run(dir.path(), &["set", "user:2", "david"]));
+    check_command(&run(dir.path(), &["commit", "add 2 users for testing"]));
 
     let get = run(dir.path(), &["get", "user:1"]);
     check_command(&get);
@@ -42,21 +37,11 @@ fn full_cycle() {
 fn cycle_with_del_and_get() {
     let dir = tempfile::tempdir().unwrap();
 
-    let init = run(dir.path(), &["init"]);
-    check_command(&init);
-    assert!(dir.path().join(".loom").is_dir());
-
-    let set = run(dir.path(), &["set", "user:1", "anna"]);
-    check_command(&set);
-
-    let pre_del_commit = run(dir.path(), &["commit", "add user anna"]);
-    check_command(&pre_del_commit);
-
-    let del = run(dir.path(), &["del", "user:1"]);
-    check_command(&del);
-
-    let post_del_commit = run(dir.path(), &["commit", "delete user anna"]);
-    check_command(&post_del_commit);
+    check_command(&run(dir.path(), &["init"]));
+    check_command(&run(dir.path(), &["set", "user:1", "anna"]));
+    check_command(&run(dir.path(), &["commit", "add user anna"]));
+    check_command(&run(dir.path(), &["del", "user:1"]));
+    check_command(&run(dir.path(), &["commit", "delete user anna"]));
 
     let get = run(dir.path(), &["get", "user:1"]);
     check_command(&get);
@@ -67,21 +52,11 @@ fn cycle_with_del_and_get() {
 fn log_ordering() {
     let dir = tempfile::tempdir().unwrap();
 
-    let init = run(dir.path(), &["init"]);
-    check_command(&init);
-    assert!(dir.path().join(".loom").is_dir());
-
-    let set = run(dir.path(), &["set", "user:1", "anna"]);
-    check_command(&set);
-
-    let pre_del_commit = run(dir.path(), &["commit", "add user anna"]);
-    check_command(&pre_del_commit);
-
-    let del = run(dir.path(), &["del", "user:1"]);
-    check_command(&del);
-
-    let post_del_commit = run(dir.path(), &["commit", "delete user anna"]);
-    check_command(&post_del_commit);
+    check_command(&run(dir.path(), &["init"]));
+    check_command(&run(dir.path(), &["set", "user:1", "anna"]));
+    check_command(&run(dir.path(), &["commit", "add user anna"]));
+    check_command(&run(dir.path(), &["del", "user:1"]));
+    check_command(&run(dir.path(), &["commit", "delete user anna"]));
 
     let log = run(dir.path(), &["log"]);
     check_command(&log);
@@ -103,7 +78,7 @@ fn no_repo_failure() {
     );
     assert_eq!(
         String::from_utf8_lossy(&get.stderr),
-        "fatal: object not found: HEAD not found - not a loom repository?\n"
+        "fatal: object not found: not a loom repository\n"
     );
 }
 
@@ -125,4 +100,36 @@ fn double_init_warning() {
         String::from_utf8_lossy(&init2.stdout),
         format!("Reinitialised existing Loom repository in {}/\n", path_str)
     );
+}
+
+#[test]
+fn reinit_preserves_history() {
+    let dir = tempfile::tempdir().unwrap();
+
+    check_command(&run(dir.path(), &["init"]));
+    check_command(&run(dir.path(), &["set", "user:1", "anna"]));
+    check_command(&run(dir.path(), &["commit", "add anna"]));
+
+    let reinit = run(dir.path(), &["init"]);
+    check_command(&reinit);
+
+    let get = run(dir.path(), &["get", "user:1"]);
+    check_command(&get);
+    assert_eq!(String::from_utf8_lossy(&get.stdout).trim(), "anna");
+}
+
+#[test]
+fn init_refuses_with_loom_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join(".loom");
+    std::fs::write(&root, "not a directory").unwrap();
+
+    let init = run(dir.path(), &["init"]);
+    assert!(
+        !init.status.success(),
+        "expected failure, stdout: {}",
+        String::from_utf8_lossy(&init.stdout)
+    );
+    assert!(String::from_utf8_lossy(&init.stderr).starts_with("fatal:"));
+    assert!(root.is_file(), "the error path must not clobber the file");
 }
