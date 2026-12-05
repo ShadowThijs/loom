@@ -21,6 +21,18 @@ impl FromStr for ObjectId {
     }
 }
 
+impl From<&[u8; 20]> for ObjectId {
+    fn from(bytes: &[u8; 20]) -> Self {
+        ObjectId(*bytes)
+    }
+}
+
+impl AsRef<[u8; 20]> for ObjectId {
+    fn as_ref(&self) -> &[u8; 20] {
+        &self.0
+    }
+}
+
 pub fn hash(bytes: &[u8]) -> ObjectId {
     let digest = Sha1::digest(bytes);
     let mut out = [0u8; 20];
