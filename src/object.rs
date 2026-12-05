@@ -221,7 +221,7 @@ impl Identity {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Commit {
-    pub tree: Option<String>,
+    pub tree: String,
     pub parent: Option<String>,
     pub author: Identity,
     pub committer: Identity,
@@ -232,8 +232,7 @@ impl Commit {
     pub fn encode(&self) -> Result<Vec<u8>> {
         let mut body = String::new();
 
-        let tree = self.tree.clone().unwrap();
-        body.push_str(&format!("tree {}\n", tree));
+        body.push_str(&format!("tree {}\n", self.tree));
         if let Some(parent) = &self.parent {
             body.push_str(&format!("parent {parent}\n"));
         }
@@ -300,7 +299,7 @@ impl Commit {
         }
 
         Ok(Commit {
-            tree: Some(tree.ok_or_else(|| Error::Corrupt(String::from("commit has no tree")))?),
+            tree: tree.ok_or_else(|| Error::Corrupt(String::from("commit has no tree")))?,
             parent,
             author: author.ok_or_else(|| Error::Corrupt(String::from("commit has no author")))?,
             committer: committer
@@ -315,13 +314,22 @@ mod tests {
     use super::*;
     use crate::hash::hash;
 
+    fn identity() -> Identity {
+        Identity {
+            name: "Thijs".into(),
+            email: "thijs@example.com".into(),
+            time: 1_796_378_400,
+            offset: "+0000".into(),
+        }
+    }
+
     fn sample_commit() -> Commit {
         Commit {
-            version: 2,
+            tree: "0e31991d16c7a95bf8f46f1714025f6e67b5e867".into(),
             parent: None,
-            time: 1_796_378_400,
-            message: "seed".into(),
-            tree: None,
+            author: identity(),
+            committer: identity(),
+            message: "seed\n".into(),
         }
     }
 
