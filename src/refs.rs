@@ -36,7 +36,7 @@ impl Refs {
             Ok(t) => t,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 return Err(crate::error::Error::NotFound(String::from(
-                    "HEAD not found - not a loom repository?",
+                    "not a loom repository",
                 )));
             }
             Err(e) => return Err(e.into()),
